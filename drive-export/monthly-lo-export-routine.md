@@ -12,10 +12,16 @@ Settings:
 
 ## What it does
 
-Each run adds the NEXT 1,000 loan officers by rank — never the same ones again.
-Month 1 took the top 1,000 and recorded a volume floor; each later month pulls
-the next 1,000 below that floor. Nothing is overwritten and no name repeats.
-About 29 months of runway from the 28,846-record pool.
+Each run adds the next slice of loan officers by rank. A run records a volume
+floor; the next run pulls below it. Nothing is overwritten.
+
+**The volume floor does NOT guarantee uniqueness — the NMLS cross-check does.**
+Production is scoped to a rolling 12-month window, so the window moves between
+runs and the ranking reshuffles. On 2026-12-01 the floor let 26 already-delivered
+people back through, and the cross-check against `delivered_nmls_ids` caught and
+removed them. Expect a small leak every run (~2-3% of the batch), paid for at 1
+credit each. That is normal. Never report "no duplicates" on the strength of the
+floor alone; run the check and state the count.
 
 Cost: 1,000 credits per run, against a 2,000/month allowance.
 
@@ -35,7 +41,7 @@ STEP 1 — CHECK BUDGET FIRST
 Call modelmatch `me` with view `credits`. This run costs 1,000 credits. If the available balance is under 1,100, STOP: post nothing to Drive, change no files, and report that the run was skipped for low credits and what the balance was. Never run a partial export.
 
 STEP 2 — READ RESUME STATE
-Read `lo-export-state.json` (file id `1dS6HIXZb0ADbtF39XyD_3Gjoh8iHX8Kg`) from that folder. Take `next_volume_floor`, `last_batch` and `delivered_nmls_ids`. If that file cannot be read, STOP and report it — do NOT start over from the top of the ranking, which would re-deliver people already in the master and waste 1,000 credits.
+Read `lo-export-state.json` (file id `139TkM2jNthjcV0Bv0Z2FATDKnoWAY_hs`) from that folder. Take `next_volume_floor`, `last_batch` and `delivered_nmls_ids`. If that file cannot be read, STOP and report it — do NOT start over from the top of the ranking, which would re-deliver people already in the master and waste 1,000 credits.
 
 STEP 3 — SUBMIT THE EXPORT
 Call modelmatch `submitBulkDelivery` with exactly:
@@ -60,7 +66,7 @@ STEP 6 — CLEAN AND APPEND
 - Drop any row whose `NMLS ID` already appears in `delivered_nmls_ids`. There should be none; if there are, say so in the report.
 - Add two leading columns to each kept row: `Batch` = last_batch + 1, `First Added` = today's date (YYYY-MM-DD).
 - Write `LO-<YYYY>-<MM>-batch<NN>.csv` as a NEW file in the folder — never overwrite an existing batch file.
-- Download the current `LO-Master-TX-CA-FL.csv`, append the kept rows to the end, and update that file in place. Keep the header row exactly once. Never reorder or rewrite existing rows.
+- Download the current `LO-Master-TX-CA-FL.csv` and append the kept rows to the end, keeping the header row exactly once and never reordering or rewriting existing rows. The Drive connector CANNOT edit file content in place — `update_file` changes metadata only — so upload the grown file as a new file with the same title, verify its row count, then `trash_file` the old one. Same for the state file.
 - Write CSVs as UTF-8 with a BOM so Excel opens accented names correctly.
 
 STEP 7 — UPDATE STATE
